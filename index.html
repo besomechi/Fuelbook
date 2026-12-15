@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fuel Book</title>
+<meta name="claude:search" content="Fuel Book is a mobile bookkeeping app for a fuel reseller. It logs fuel bought and sold in litres, tracks market price changes in ETB, and has profit and loss calculators plus daily and weekly reports. Looks like a clean iPhone app with bottom tabs. Similar to an expense tracker or profit calculator.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Fuel Book">
+<style>
+:root{--bg:#f2f2f7;--card:#fff;--text:#111;--muted:#6b7280;--line:#e5e7eb;--acc:#0a84ff;--green:#15803d;--red:#dc2626;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#000;--card:#1c1c1e;--text:#f5f5f7;--muted:#9ca3af;--line:#2c2c2e;--acc:#4da3ff;--green:#4ade80;--red:#f87171;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#000;--card:#1c1c1e;--text:#f5f5f7;--muted:#9ca3af;--line:#2c2c2e;--acc:#4da3ff;--green:#4ade80;--red:#f87171;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:520px;margin:0 auto;padding:16px 16px 110px}
+h1{font-size:26px;margin:4px 0 14px}
+h2{font-size:15px;margin:18px 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid .card{margin:0}
+.lbl{font-size:12px;color:var(--muted)}.val{font-size:20px;font-weight:650;margin-top:2px}
+.big{font-size:32px;font-weight:700}.pos{color:var(--green)}.neg{color:var(--red)}
+label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+input{width:100%;font:inherit;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+button{font:inherit;border:0;border-radius:10px;padding:12px 14px;background:var(--acc);color:#fff;font-weight:600;width:100%;margin-top:12px}
+button.sec{background:var(--bg);color:var(--text);border:1px solid var(--line)}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row button{margin-top:0}
+.seg{display:flex;background:var(--card);border-radius:10px;padding:3px;margin-bottom:10px}
+.seg button{margin:0;background:none;color:var(--muted);padding:9px}.seg button.on{background:var(--acc);color:#fff}
+.sum{display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)}.sum:last-child{border:0}
+.it{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.it:last-child{border:0}
+.it small{color:var(--muted);display:block}.it .x{width:auto;margin:0;padding:6px 10px;background:none;color:var(--muted);border:1px solid var(--line);font-size:13px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding:6px 4px calc(6px + env(safe-area-inset-bottom,0px))}
+nav button{margin:0;background:none;color:var(--muted);padding:6px 2px;font-size:11px;font-weight:600;border-radius:8px}
+nav button span{display:block;font-size:20px}nav button.on{color:var(--acc)}
+textarea{width:100%;height:90px;font:12px monospace;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:8px}
+#toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:20px;font-weight:600;opacity:0;transition:.25s;pointer-events:none}
+#toast.s{opacity:1}
+.note{font-size:13px;color:var(--muted)}
+.chips button{padding:10px 2px;font-size:14px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav id="tabs"></nav>
+<div id="toast"></div>
+<script>
+const K='fuelbook.v1';
+let S={entries:[],prices:[],tank:0};
+try{const r=localStorage.getItem(K);if(r)S=Object.assign(S,JSON.parse(r));}catch(e){}
+function save(){try{localStorage.setItem(K,JSON.stringify(S));}catch(e){}}
+let tab='home',mode='buy',delId=null;
+const $=id=>document.getElementById(id);
+const f=(n,d=2)=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const etb=n=>f(n)+' ETB';
+const cls=n=>n>0.005?'pos':n<-0.005?'neg':'';
+const num=id=>parseFloat($(id)&&$(id).value)||0;
+const esc=s=>String(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dt=t=>new Date(t).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+function toast(m){const t=$('toast');t.textContent=m;t.className='s';setTimeout(()=>t.className='',1600);}
+const curP=()=>S.prices.length?S.prices[S.prices.length-1].p:0;
+const lastBuy=()=>{const b=S.entries.filter(e=>e.k=='buy').sort((a,b)=>a.t-b.t);return b.length?b[b.length-1].p:0;};
+
+function calc(){
+  let st=0,cost=0,avg=0,spent=0,rev=0,real=0,lost=0,lostL=0,sold=0,bought=0,tS=0,tR=0;const P={};
+  const td=new Date().toDateString();
+  for(const e of S.entries.slice().sort((a,b)=>a.t-b.t)){
+    const today=new Date(e.t).toDateString()==td;
+    if(e.k=='buy'){st+=e.l;cost+=e.l*e.p;spent+=e.l*e.p;bought+=e.l;avg=cost/st;if(today)tS+=e.l*e.p;}
+    else{
+      const a=st>0?cost/st:avg,c=e.l*a;
+      st=Math.max(0,st-e.l);cost=st==0?0:cost-c;
+      if(e.k=='sell'){rev+=e.l*e.p;sold+=e.l;real+=e.l*e.p-c;P[e.id]=e.l*e.p-c;if(today)tR+=e.l*e.p;}
+      else{lost+=c+(e.x||0);lostL+=e.l;P[e.id]=-(c+(e.x||0));}
+    }
+  }
+  return {st,avg:st>0?cost/st:avg,spent,rev,real,lost,lostL,sold,bought,net:real-lost,tS,tR,P};
+}
+
+function home(c){
+  const mp=curP(),m=mp&&c.avg?mp-c.avg:0;
+  return `<h1>⛽ Fuel Book</h1>
+  <div class="card"><div class="lbl">Net profit (sales profit minus losses)</div><div class="big ${cls(c.net)}">${etb(c.net)}</div></div>
+  <div class="card"><div class="lbl">Today's market price per litre (tap to update)</div>
+   <div class="row" style="margin-top:6px"><input id="hp" inputmode="decimal" placeholder="${mp?f(mp):'e.g. 130'}"><button onclick="setPrice('hp')">Update</button></div></div>
+  <div class="grid">
+   <div class="card"><div class="lbl">In stock</div><div class="val">${f(c.st)} L</div></div>
+   <div class="card"><div class="lbl">Average cost / L</div><div class="val">${c.st>0||c.avg?f(c.avg):'—'}</div></div>
+   <div class="card"><div class="lbl">Market price / L</div><div class="val">${mp?f(mp):'—'}</div></div>
+   <div class="card"><div class="lbl">Margin / L now</div><div class="val ${cls(m)}">${mp&&c.avg?f(m):'—'}</div></div>
+   <div class="card"><div class="lbl">Stock worth at market</div><div class="val">${etb(c.st*mp)}</div></div>
+   <div class="card"><div class="lbl">Unrealised profit</div><div class="val ${cls(c.st*m)}">${etb(c.st*m)}</div></div>
+  </div>
+  <h2>Totals</h2><div class="card">
+   <div class="sum"><span>Spent on fuel</span><b>${etb(c.spent)}</b></div>
+   <div class="sum"><span>Sales revenue</span><b>${etb(c.rev)}</b></div>
+   <div class="sum"><span>Litres bought / sold</span><b>${f(c.bought)} / ${f(c.sold)} L</b></div>
+   <div class="sum"><span>Money lost (spills, costs)</span><b class="neg">${etb(c.lost)}</b></div>
+   <div class="sum"><span>Litres lost</span><b>${f(c.lostL)} L</b></div>
+   <div class="sum"><span>Today: spent / sold</span><b>${f(c.tS,0)} / ${f(c.tR,0)}</b></div>
+  </div>`;
+}
+
+function addView(c){
+  const mp=curP(),lb=lastBuy();
+  const seg=['buy','sell','loss'].map(m=>`<button class="${mode==m?'on':''}" onclick="mode='${m}';render()">${{buy:'Buy',sell:'Sell',loss:'Loss'}[m]}</button>`).join('');
+  let h=`<h1>Add entry</h1><div class="seg">${seg}</div><div class="card">
+   <label>Litres</label><input id="al" inputmode="decimal" oninput="pv()" placeholder="0">
+   <div class="row chips" style="margin-top:8px"><button class="sec" onclick="addL(1)">+1 L</button><button class="sec" onclick="addL(2)">+2 L</button><button class="sec" onclick="addL(5)">+5 L</button><button class="sec" onclick="addL(10)">+10 L</button><button class="sec" onclick="$('al').value='';pv()">Clear</button></div>
+   <div class="note" style="margin-top:6px">Tap +2 L once for each 2-litre bottle.</div>`;
+  if(mode=='buy')h+=`<div class="row" style="margin-top:8px"><button class="sec" onclick="fullTank()">Fill full tank${S.tank?' ('+f(S.tank,0)+' L)':''}</button></div>
+   <label>Tank size in litres (saved)</label><input id="tk" inputmode="decimal" value="${S.tank||''}" onchange="S.tank=num('tk');save();render()" placeholder="e.g. 40">`;
+  if(mode!='loss')h+=`<label>Price per litre (ETB)</label><input id="ap" inputmode="decimal" oninput="pv()" value="${mode=='buy'?(lb||''):(mp||'')}" placeholder="0">`;
+  else h+=`<label>Other money lost (ETB, optional)</label><input id="ax" inputmode="decimal" oninput="pv()" placeholder="0">
+   <label>What happened?</label><input id="ar" placeholder="Spill, evaporation, fine, transport...">`;
+  h+=`<div id="apv" class="note" style="margin-top:12px"></div><button onclick="addEntry()">Save ${mode}</button></div>`;
+  return h;
+}
+function pv(){
+  const l=num('al'),p=num('ap'),x=num('ax'),c=calc(),e=$('apv');if(!e)return;
+  if(mode=='buy')e.innerHTML=`Total cost: <b>${etb(l*p)}</b>`;
+  else if(mode=='sell')e.innerHTML=`Revenue: <b>${etb(l*p)}</b><br>Estimated profit: <b class="${cls(l*(p-c.avg))}">${etb(l*(p-c.avg))}</b>`;
+  else e.innerHTML=`Money lost: <b class="neg">${etb(l*c.avg+x)}</b> (litres valued at your average cost)`;
+}
+function addL(n){$('al').value=+(num('al')+n).toFixed(2);pv();}
+function fullTank(){if(!S.tank){toast('Enter tank size first');$('tk').focus();return;}$('al').value=S.tank;pv();}
+function addEntry(){
+  const l=num('al'),p=num('ap'),x=num('ax');
+  if(mode=='loss'){if(l<=0&&x<=0){toast('Enter litres or money lost');return;}}
+  else if(l<=0||p<=0){toast('Enter litres and price');return;}
+  const e={id:Date.now()+Math.random(),t:Date.now(),k:mode,l:l,p:p};
+  if(mode=='loss'){e.x=x;e.r=($('ar').value||'').trim();}
+  if(mode=='sell'&&l>calc().st+0.001)toast('Note: more than your recorded stock');
+  else toast('Saved');
+  S.entries.push(e);
+  if(mode=='sell'&&p!==curP())S.prices.push({t:Date.now(),p:p});
+  save();tab='home';render();
+}
+
+function setPrice(id){
+  const p=num(id);if(p<=0){toast('Enter a price');return;}
+  if(p!==curP())S.prices.push({t:Date.now(),p:p});
+  save();toast('Price updated');render();
+}
+function pricesView(){
+  const mp=curP(),h=S.prices.slice().reverse();
+  let r='';
+  h.forEach((x,i)=>{const prev=h[i+1];const d=prev?x.p-prev.p:0;
+    r+=`<div class="it"><div><b>${f(x.p)} ETB / L</b><small>${dt(x.t)}</small></div><b class="${cls(d)}">${prev?(d>0?'▲ +':d<0?'▼ ':'')+f(d):''}</b></div>`;});
+  return `<h1>Market price</h1><div class="card"><div class="lbl">Current price per litre</div><div class="big">${mp?f(mp):'—'}</div>
+   <label>New price (ETB per litre)</label><input id="np" inputmode="decimal" placeholder="e.g. 135">
+   <button onclick="setPrice('np')">Update price</button>
+   <p class="note">Selling an entry at a different price also updates this automatically.</p></div>
+   <h2>Price history</h2><div class="card">${r||'<div class="note">No prices yet.</div>'}</div>`;
+}
+
+function calcView(){
+  const lb=lastBuy(),mp=curP();
+  return `<h1>Calculator</h1><div class="card">
+   <label>Litres bought</label><input id="cl" inputmode="decimal" oninput="cv()" value="${S.tank||''}" placeholder="0">
+   <label>Buy price per litre (ETB)</label><input id="cb" inputmode="decimal" oninput="cv()" value="${lb||''}" placeholder="0">
+   <label>Selling price per litre (ETB)</label><input id="cs" inputmode="decimal" oninput="cv()" value="${mp||''}" placeholder="0">
+   <label>Litres lost (spill, evaporation, short measure)</label><input id="cx" inputmode="decimal" oninput="cv()" placeholder="0">
+   <label>Other costs (ETB: transport, containers, fees)</label><input id="cc" inputmode="decimal" oninput="cv()" placeholder="0"></div>
+   <div class="card" id="cr"></div>
+   <p class="note">Change any number to test "what if" prices before you buy.</p>`;
+}
+function cv(){
+  const l=num('cl'),b=num('cb'),s=num('cs'),x=Math.min(num('cx'),l),o=num('cc'),e=$('cr');if(!e)return;
+  const cost=l*b+o,sellable=l-x,rev=sellable*s,pr=rev-cost,lostM=x*b+o;
+  const row=(a,v,c)=>`<div class="sum"><span>${a}</span><b class="${c||''}">${v}</b></div>`;
+  e.innerHTML=row('Total cost',etb(cost))+row('Litres left to sell',f(sellable)+' L')+row('Revenue',etb(rev))+
+   row('Profit',etb(pr),cls(pr))+row('Profit per litre sold',sellable>0?f(pr/sellable):'—',cls(pr))+
+   row('Margin on cost',cost>0?f(pr/cost*100)+'%':'—',cls(pr))+
+   row('Money lost (lost litres + other costs)',etb(lostM),lostM>0?'neg':'')+
+   row('Break-even selling price / L',sellable>0?f(cost/sellable):'—');
+}
+
+let rep={m:'day',o:0};
+function repRange(){
+  const d=new Date();d.setHours(0,0,0,0);
+  if(rep.m=='day'){d.setDate(d.getDate()-rep.o);const e=new Date(d);e.setDate(e.getDate()+1);return [d.getTime(),e.getTime()];}
+  d.setDate(d.getDate()-((d.getDay()+6)%7)-7*rep.o);const e=new Date(d);e.setDate(e.getDate()+7);return [d.getTime(),e.getTime()];
+}
+function summ(list,P){
+  const r={bl:0,bs:0,sl:0,sr:0,sp:0,ll:0,lm:0};
+  list.forEach(e=>{
+    if(e.k=='buy'){r.bl+=e.l;r.bs+=e.l*e.p;}
+    else if(e.k=='sell'){r.sl+=e.l;r.sr+=e.l*e.p;r.sp+=P[e.id]||0;}
+    else{r.ll+=e.l;r.lm+=-(P[e.id]||0);}
+  });
+  r.net=r.sp-r.lm;r.cash=r.sr-r.bs;return r;
+}
+function repView(c){
+  const [s,e]=repRange(),r=summ(S.entries.filter(x=>x.t>=s&&x.t<e),c.P);
+  const fd=t=>new Date(t).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+  const title=rep.m=='day'?(rep.o==0?'Today · ':rep.o==1?'Yesterday · ':'')+fd(s):(rep.o==0?'This week · ':'')+fd(s)+' – '+fd(e-1);
+  const row=(a,v,k)=>`<div class="sum"><span>${a}</span><b class="${k||''}">${v}</b></div>`;
+  let days='';
+  if(rep.m=='week'){
+    days='<h2>Day by day</h2><div class="card">';
+    for(let i=0;i<7;i++){
+      const a=new Date(s);a.setDate(a.getDate()+i);const b=new Date(a);b.setDate(b.getDate()+1);
+      const q=summ(S.entries.filter(x=>x.t>=a.getTime()&&x.t<b.getTime()),c.P),has=q.bl||q.sl||q.ll||q.lm;
+      days+=`<div class="it"><div><b>${fd(a.getTime())}</b><small>${has?'Bought '+f(q.bl)+' L · Sold '+f(q.sl)+' L':'No entries'}</small></div><b class="${cls(q.net)}">${has?f(q.net):'—'}</b></div>`;
+    }
+    days+='</div>';
+  }
+  return `<h1>Reports</h1>
+  <div class="seg"><button class="${rep.m=='day'?'on':''}" onclick="rep={m:'day',o:0};render()">Daily</button><button class="${rep.m=='week'?'on':''}" onclick="rep={m:'week',o:0};render()">Weekly</button></div>
+  <div class="row" style="margin-bottom:10px"><button class="sec" onclick="rep.o++;render()">◀</button><b style="text-align:center;flex:3">${title}</b><button class="sec" onclick="rep.o=Math.max(0,rep.o-1);render()">▶</button></div>
+  <div class="card"><div class="lbl">Net profit (sales profit minus losses)</div><div class="big ${cls(r.net)}">${etb(r.net)}</div></div>
+  <div class="card">
+   ${row('Litres bought',f(r.bl)+' L')}${row('Spent on fuel',etb(r.bs))}
+   ${row('Litres sold',f(r.sl)+' L')}${row('Sales revenue',etb(r.sr))}
+   ${row('Profit on sales',etb(r.sp),cls(r.sp))}
+   ${row('Money lost',etb(r.lm),r.lm>0?'neg':'')}${row('Litres lost',f(r.ll)+' L')}
+   ${row('Cash flow (sold minus spent)',etb(r.cash),cls(r.cash))}
+   ${row('Avg buy price / L',r.bl>0?f(r.bs/r.bl):'—')}${row('Avg sell price / L',r.sl>0?f(r.sr/r.sl):'—')}
+  </div>${days}`;
+}
+function logView(){
+  let r='';
+  S.entries.slice().sort((a,b)=>b.t-a.t).forEach(e=>{
+    const t={buy:'🟦 Bought',sell:'🟩 Sold',loss:'🟥 Lost'}[e.k];
+    const amt=e.k=='loss'?'-'+etb((e.x||0)):etb(e.l*e.p);
+    const det=e.k=='loss'?`${f(e.l)} L${e.r?' · '+esc(e.r):''}`:`${f(e.l)} L × ${f(e.p)}`;
+    r+=`<div class="it"><div><b>${t}</b><small>${det}</small><small>${dt(e.t)}</small></div>
+     <div style="text-align:right"><b>${e.k=='loss'&&!e.x?'':amt}</b><br><button class="x" onclick="del(${e.id})">${delId===e.id?'Tap again to delete':'Delete'}</button></div></div>`;});
+  return `<h1>History</h1><div class="card">${r||'<div class="note">Nothing logged yet.</div>'}</div>
+  <h2>Backup</h2><div class="card"><p class="note">Your data lives on this phone only. Copy a backup now and then and keep it in Notes or Telegram.</p>
+  <textarea id="bk" placeholder="Backup text appears here"></textarea>
+  <div class="row" style="margin-top:8px"><button class="sec" onclick="mkBk()">Show backup</button><button class="sec" onclick="rsBk()">Restore</button></div></div>`;
+}
+function del(id){
+  if(delId===id){S.entries=S.entries.filter(e=>e.id!==id);delId=null;save();toast('Deleted');}else delId=id;
+  render();
+}
+function mkBk(){const t=JSON.stringify(S);$('bk').value=t;$('bk').select();try{navigator.clipboard.writeText(t).then(()=>toast('Copied'),()=>{});}catch(e){}}
+function rsBk(){
+  try{const d=JSON.parse($('bk').value);if(!Array.isArray(d.entries))throw 0;S=Object.assign({entries:[],prices:[],tank:0},d);save();toast('Restored');render();}
+  catch(e){toast('Paste a valid backup first');}
+}
+
+function render(){
+  const c=calc();
+  $('app').innerHTML={home:()=>home(c),add:()=>addView(c),prices:pricesView,calc:calcView,rep:()=>repView(c),log:logView}[tab]();
+  const T=[['home','🏠','Home'],['add','➕','Add'],['prices','💱','Prices'],['calc','🧮','Calc'],['rep','📊','Reports'],['log','📋','History']];
+  $('tabs').innerHTML=T.map(t=>`<button class="${tab==t[0]?'on':''}" onclick="tab='${t[0]}';delId=null;render();scrollTo(0,0)"><span>${t[1]}</span>${t[2]}</button>`).join('');
+  if(tab=='calc')cv();
+}
+render();
+</script>
+</body>
+</html>
